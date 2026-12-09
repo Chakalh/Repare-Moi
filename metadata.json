@@ -1,0 +1,6 @@
+{
+  "name": "Répare & Moi",
+  "description": "Application d'aide au diagnostic, à l'entretien et à la réparation du quotidien : maison, meubles, électroménager, vêtements, mobilité douce, outils, ordinateurs fixes et portables, auto et moto.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
