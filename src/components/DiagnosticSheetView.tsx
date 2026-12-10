@@ -18,8 +18,9 @@ import {
   Scale,
   Loader2,
   Check,
+  Globe,
 } from 'lucide-react';
-import { ChatMessage, DiagnosticSheet, KitTool, PlatformView } from '../types';
+import { ChatMessage, DiagnosticSheet, KitTool, PlatformView, WebSource } from '../types';
 
 interface DiagnosticSheetViewProps {
   sheet: DiagnosticSheet;
@@ -32,7 +33,7 @@ interface DiagnosticSheetViewProps {
   savedNotice: boolean;
 }
 
-type ResourceTab = 'documentation' | 'pieces' | 'videos';
+type ResourceTab = 'documentation' | 'pieces' | 'videos' | 'web';
 
 export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
   sheet,
@@ -47,6 +48,9 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
   const [questionAnswers, setQuestionAnswers] = useState<Record<string, string>>({});
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [resourceTab, setResourceTab] = useState<ResourceTab>('documentation');
+  const [webSources, setWebSources] = useState<WebSource[]>(sheet.webSources || []);
+  const [webLoading, setWebLoading] = useState(false);
+  const [webError, setWebError] = useState<string | null>(null);
 
   // Guided Conversation State
   const [chatOpen, setChatOpen] = useState(false);
@@ -158,6 +162,31 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
       );
     } finally {
       setChatLoading(false);
+    }
+  };
+
+  const handleLoadWebSources = async () => {
+    setWebLoading(true);
+    setWebError(null);
+    try {
+      const resp = await fetch('/api/web-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          description: sheet.title,
+          category: sheet.category,
+        }),
+      });
+      const rawText = await resp.text();
+      const data = rawText ? (JSON.parse(rawText) as { webSources?: WebSource[]; error?: string }) : {};
+      if (!resp.ok) {
+        throw new Error(data.error || 'Recherche web indisponible.');
+      }
+      setWebSources(data.webSources || []);
+    } catch (err) {
+      setWebError(err instanceof Error ? err.message : 'Erreur lors du recoupement web.');
+    } finally {
+      setWebLoading(false);
     }
   };
 
@@ -579,6 +608,26 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
             <PlayCircle className="w-4 h-4 shrink-0" />
             <span>Tutoriels vidéo</span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={resourceTab === 'web'}
+            onClick={() => {
+              setResourceTab('web');
+              if (webSources.length === 0 && !webLoading) {
+                void handleLoadWebSources();
+              }
+            }}
+            className={`flex-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+              resourceTab === 'web'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Globe className="w-4 h-4 shrink-0" />
+            <span>Sources Web ({webSources.length})</span>
+          </button>
         </div>
 
         {/* Tab 1: Documentation */}
@@ -714,6 +763,75 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
                 </a>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Tab 4: Sources Web recoupées */}
+        {resourceTab === 'web' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Recoupement en direct sur iFixit, forums techniques StackExchange et Wikipédia.
+              </p>
+              <button
+                type="button"
+                onClick={handleLoadWebSources}
+                disabled={webLoading}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {webLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Recherche...</span>
+                  </>
+                ) : (
+                  <>
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Actualiser le web</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {webError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200">
+                {webError}
+              </div>
+            )}
+
+            {webLoading && webSources.length === 0 ? (
+              <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Recoupement des guides et forums en cours...</span>
+              </div>
+            ) : webSources.length === 0 ? (
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                Aucune source externe trouvée pour cet intitulé précis. Essayez d’actualiser ou utilisez l’onglet Tutoriels vidéo ci-contre.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {webSources.map((src, idx) => (
+                  <a
+                    key={idx}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-colors space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+                      <span>{src.source}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </div>
+                    <div className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {src.title}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                      {src.snippet}
+                    </p>
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

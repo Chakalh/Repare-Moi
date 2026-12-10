@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { crossReferenceWebSources, WebSourceResult } from './server/webResearch.ts';
 
 dotenv.config();
 
@@ -266,6 +267,20 @@ function formatFrenchApiError(err: unknown): { status: number; message: string }
   };
 }
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label}_TIMEOUT`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function generateWithRetryAndFallback(
   ai: GoogleGenAI,
   params: {
@@ -275,9 +290,9 @@ async function generateWithRetryAndFallback(
     primaryThinking: ThinkingLevel;
   }
 ) {
-  const attempts: Array<{ model: string; thinking: ThinkingLevel; delayMs: number }> = [
-    { model: 'gemini-4-hydrogen', thinking: params.primaryThinking, delayMs: 0 },
-    { model: 'gemini-3.1-flash-lite', thinking: ThinkingLevel.MINIMAL, delayMs: 450 },
+  const attempts: Array<{ model: string; thinking: ThinkingLevel; delayMs: number; timeoutMs: number }> = [
+    { model: 'gemini-4-hydrogen', thinking: params.primaryThinking, delayMs: 0, timeoutMs: 11500 },
+    { model: 'gemini-3.5-flash-lite', thinking: ThinkingLevel.MINIMAL, delayMs: 350, timeoutMs: 9500 },
   ];
 
   let lastError: unknown;
@@ -286,42 +301,68 @@ async function generateWithRetryAndFallback(
       await sleep(attempt.delayMs);
     }
     try {
-      const response = await ai.models.generateContent({
-        model: attempt.model,
-        contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
-        config: {
-          systemInstruction: params.systemInstruction,
-          ...(params.jsonSchema
-            ? {
-                responseMimeType: 'application/json',
-                responseSchema: params.jsonSchema,
-              }
-            : {}),
-          thinkingConfig: { thinkingLevel: attempt.thinking },
-        },
-      });
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+          config: {
+            systemInstruction: params.systemInstruction,
+            ...(params.jsonSchema
+              ? {
+                  responseMimeType: 'application/json',
+                  responseSchema: params.jsonSchema,
+                }
+              : {}),
+            thinkingConfig: { thinkingLevel: attempt.thinking },
+          },
+        }),
+        attempt.timeoutMs,
+        attempt.model
+      );
       if (response.text) {
         return response;
       }
       lastError = new Error('Réponse vide du service de diagnostic.');
     } catch (err) {
       lastError = err;
-      if (!isTransientUpstreamError(err)) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isTransientUpstreamError(err) && !msg.includes('_TIMEOUT')) {
         throw err;
       }
-      console.warn(`Tentative ${attempt.model} en échec transitoire, bascule/nouvel essai...`);
+      console.warn(`Tentative ${attempt.model} en échec transitoire/délai, bascule/nouvel essai...`);
     }
   }
   throw lastError;
 }
 
+app.post('/api/web-search', async (req, res) => {
+  try {
+    const { description, category } = req.body ?? {};
+    if (!description || typeof description !== 'string') {
+      res.status(400).json({ error: 'Merci de saisir une description pour rechercher sur le web.' });
+      return;
+    }
+    const webSources = await crossReferenceWebSources(description, String(category || 'maison'));
+    res.json({ webSources });
+  } catch (err) {
+    console.error('Erreur /api/web-search:', err);
+    res.status(500).json({ error: 'Impossible d’interroger les sources web pour le moment.' });
+  }
+});
+
 app.post('/api/diagnose', async (req, res) => {
+  let webSources: WebSourceResult[] = [];
   try {
     const { description, category, imageBase64, imageMimeType, answers, previousSummary } = req.body ?? {};
     if (!description && !imageBase64) {
       res.status(400).json({ error: 'Merci de décrire la panne ou d’ajouter une photo pour lancer le diagnostic.' });
       return;
     }
+
+    webSources = await crossReferenceWebSources(
+      String(description || ''),
+      String(category || 'maison')
+    );
 
     const ai = getAiClient();
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
@@ -336,6 +377,11 @@ app.post('/api/diagnose', async (req, res) => {
     }
 
     let promptText = `Catégorie sélectionnée : ${category || 'non précisée'}\nDescription de l'utilisateur : ${description || 'Voir la photo jointe.'}`;
+    if (webSources.length > 0) {
+      promptText += `\n\nSources Internet recoupées en direct (iFixit, forums StackExchange, Wikipédia) :\n${webSources
+        .map((s, idx) => `${idx + 1}. [${s.source}] ${s.title} — ${s.snippet}`)
+        .join('\n')}\nRecoupe ces pistes avec tes connaissances pour proposer 2 à 4 solutions/causes concrètes classées de la plus simple à la plus avancée.`;
+    }
     if (previousSummary) {
       promptText += `\n\nContexte du premier diagnostic : ${previousSummary}`;
     }
@@ -351,12 +397,12 @@ app.post('/api/diagnose', async (req, res) => {
       contents: { parts },
       systemInstruction: SYSTEM_INSTRUCTION,
       jsonSchema: DIAGNOSTIC_RESPONSE_SCHEMA,
-      primaryThinking: ThinkingLevel.MEDIUM,
+      primaryThinking: ThinkingLevel.LOW,
     });
 
     const rawText = response.text;
     if (!rawText) {
-      res.status(502).json({ error: 'Réponse vide du service de diagnostic.' });
+      res.status(502).json({ error: 'Réponse vide du service de diagnostic.', webSources });
       return;
     }
 
@@ -366,12 +412,20 @@ app.post('/api/diagnose', async (req, res) => {
       category: category || 'maison',
       createdAt: new Date().toISOString(),
       isFromAI: true,
+      webSources,
       ...parsed,
     });
   } catch (err: unknown) {
     console.error('Erreur /api/diagnose:', err);
-    const { status, message } = formatFrenchApiError(err);
-    res.status(status).json({ error: message });
+    const raw = err instanceof Error ? err.message : String(err);
+    const { status, message } = raw.includes('_TIMEOUT')
+      ? {
+          status: 504,
+          message:
+            'L’IA gratuite met plus de temps que prévu à répondre. Consultez les pistes recoupées sur Internet ci-dessous ou réessayez.',
+        }
+      : formatFrenchApiError(err);
+    res.status(status).json({ error: message, webSources });
   }
 });
 

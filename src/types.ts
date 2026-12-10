@@ -96,6 +96,13 @@ export interface VideoTutorialItem {
   keyTakeaway: string;
 }
 
+export interface WebSource {
+  title: string;
+  url: string;
+  source: string;
+  snippet: string;
+}
+
 export interface DiagnosticSheet {
   id: string;
   title: string;
@@ -116,10 +123,11 @@ export interface DiagnosticSheet {
   toolsNeeded: ToolRequirement[];
   // 5. Étapes pas à pas
   steps: RepairStep[];
-  // 6. Documentation, références de pièces & tutoriels vidéo
+  // 6. Documentation, références de pièces, sources web & tutoriels vidéo
   documentation: DocumentationResource;
   partReferences: PartReferenceResource;
   videoTutorials: VideoTutorialItem[];
+  webSources?: WebSource[];
   // 7. Réparer soi-même ou confier à un pro
   diyVsPro: {
     verdict: 'soi-meme' | 'mitige' | 'pro';

@@ -18,6 +18,8 @@ import {
   AlertCircle,
   ChevronRight,
   ArrowLeft,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import {
   AuthUser,
@@ -28,6 +30,7 @@ import {
   LogbookEntry,
   PlatformView,
   TrackedAsset,
+  WebSource,
 } from './types';
 import {
   INITIAL_KIT_TOOLS,
@@ -118,6 +121,8 @@ export default function App() {
   const [diagnoseLoading, setDiagnoseLoading] = useState(false);
   const [diagnoseError, setDiagnoseError] = useState<string | null>(null);
   const [isRefining, setIsRefining] = useState(false);
+  const [liveWebSources, setLiveWebSources] = useState<WebSource[]>([]);
+  const [webSearchLoading, setWebSearchLoading] = useState(false);
 
   const [customSheets, setCustomSheets] = useState<DiagnosticSheet[]>(() =>
     readStorage<DiagnosticSheet[]>(STORAGE_KEYS.customSheets, [])
@@ -196,6 +201,41 @@ export default function App() {
     }
   };
 
+  const fetchWebCrossReference = async (queryText: string) => {
+    const resp = await fetch('/api/web-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        description: queryText,
+        category:
+          REPAIR_CATEGORIES.find((c) => c.id === selectedCategory)?.label || selectedCategory,
+      }),
+    });
+    const data = await parseSafeJson(resp);
+    if (Array.isArray(data.webSources)) {
+      setLiveWebSources(data.webSources as WebSource[]);
+    }
+  };
+
+  const handleWebSearch = async () => {
+    const queryText = problemDescription.trim();
+    if (!queryText) {
+      setDiagnoseError('Saisissez quelques mots-clés ou symptômes pour recouper les guides sur Internet.');
+      return;
+    }
+    setWebSearchLoading(true);
+    setDiagnoseError(null);
+    try {
+      await fetchWebCrossReference(queryText);
+    } catch (err: unknown) {
+      setDiagnoseError(
+        err instanceof Error ? err.message : 'Impossible d’interroger les sources web pour le moment.'
+      );
+    } finally {
+      setWebSearchLoading(false);
+    }
+  };
+
   const handleRunDiagnosis = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!problemDescription.trim() && !attachedPhoto) {
@@ -218,6 +258,9 @@ export default function App() {
         }),
       });
       const data = await parseSafeJson(resp);
+      if (Array.isArray(data.webSources)) {
+        setLiveWebSources(data.webSources as WebSource[]);
+      }
       if (!resp.ok) {
         throw new Error(
           typeof data.error === 'string'
@@ -238,6 +281,9 @@ export default function App() {
           ? err.message
           : 'Erreur réseau lors du diagnostic. Vous pouvez aussi consulter nos fiches prêtes ci-dessous.'
       );
+      if (problemDescription.trim()) {
+        fetchWebCrossReference(problemDescription.trim()).catch(() => {});
+      }
     } finally {
       setDiagnoseLoading(false);
     }
@@ -672,6 +718,7 @@ export default function App() {
                         setDiagnoseError(null);
                         setProblemDescription('');
                         setAttachedPhoto(null);
+                        setLiveWebSources([]);
                         setHomeStep('category-detail');
                       }}
                       className={`group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-600/60 dark:hover:border-emerald-500/60 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 transition-colors flex flex-col items-center justify-center text-center gap-3 ${
@@ -838,7 +885,7 @@ export default function App() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           ref={fileInputRef}
                           type="file"
@@ -853,7 +900,21 @@ export default function App() {
                           className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 whitespace-nowrap"
                         >
                           <Camera className="w-4 h-4" />
-                          <span>Importer / prendre une photo</span>
+                          <span>Photo</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleWebSearch}
+                          disabled={webSearchLoading || diagnoseLoading}
+                          className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-sm font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 whitespace-nowrap"
+                        >
+                          {webSearchLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                          )}
+                          <span>Recouper sur Internet</span>
                         </button>
                       </div>
 
@@ -865,7 +926,7 @@ export default function App() {
                         {diagnoseLoading ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Analyse en cours...</span>
+                            <span>Analyse IA + Web...</span>
                           </>
                         ) : (
                           <>
@@ -877,6 +938,46 @@ export default function App() {
                     </div>
                   </form>
                 </section>
+
+                {/* Live Internet Cross-Referenced Leads */}
+                {liveWebSources.length > 0 && (
+                  <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                          Pistes recoupées sur Internet
+                        </h2>
+                      </div>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        iFixit, StackExchange &amp; Wikipédia
+                      </span>
+                    </div>
+
+                    <div className={isCompact ? 'space-y-2.5' : 'grid md:grid-cols-2 gap-3'}>
+                      {liveWebSources.map((src, idx) => (
+                        <a
+                          key={idx}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-colors space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span>{src.source}</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </div>
+                          <div className="font-display text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                            {src.title}
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                            {src.snippet}
+                          </p>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 {/* Category-Filtered Verified Guides */}
                 <section className="space-y-3">
