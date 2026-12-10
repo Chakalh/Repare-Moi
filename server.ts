@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -214,6 +215,106 @@ const DIAGNOSTIC_RESPONSE_SCHEMA = {
   ],
 };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isTransientUpstreamError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('high demand') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('500') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT')
+  );
+}
+
+function formatFrenchApiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('GEMINI_API_KEY')) {
+    return {
+      status: 500,
+      message: 'La clé de service Gemini n’est pas configurée dans Settings > Secrets.',
+    };
+  }
+  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+    return {
+      status: 403,
+      message:
+        'La clé API Gemini est invalide ou refusée. Vérifiez-la dans le panneau Settings > Secrets.',
+    };
+  }
+  if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      status: 429,
+      message:
+        'Le service d’analyse reçoit actuellement beaucoup de demandes (quota temporairement atteint). Patientez quelques instants et réessayez.',
+    };
+  }
+  if (raw.includes('503') || raw.includes('UNAVAILABLE') || raw.includes('high demand')) {
+    return {
+      status: 503,
+      message:
+        'Le service de diagnostic connaît un pic d’affluence momentané. Réessayez dans quelques secondes ou consultez une fiche pratique prête à l’emploi ci-dessous.',
+    };
+  }
+  return {
+    status: 500,
+    message: 'Impossible de finaliser l’analyse pour le moment. Vous pouvez réessayer dans un instant.',
+  };
+}
+
+async function generateWithRetryAndFallback(
+  ai: GoogleGenAI,
+  params: {
+    contents: unknown;
+    systemInstruction: string;
+    jsonSchema?: typeof DIAGNOSTIC_RESPONSE_SCHEMA;
+    primaryThinking: ThinkingLevel;
+  }
+) {
+  const attempts: Array<{ model: string; thinking: ThinkingLevel; delayMs: number }> = [
+    { model: 'gemini-4-hydrogen', thinking: params.primaryThinking, delayMs: 0 },
+    { model: 'gemini-3.1-flash-lite', thinking: ThinkingLevel.MINIMAL, delayMs: 450 },
+  ];
+
+  let lastError: unknown;
+  for (const attempt of attempts) {
+    if (attempt.delayMs > 0) {
+      await sleep(attempt.delayMs);
+    }
+    try {
+      const response = await ai.models.generateContent({
+        model: attempt.model,
+        contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+        config: {
+          systemInstruction: params.systemInstruction,
+          ...(params.jsonSchema
+            ? {
+                responseMimeType: 'application/json',
+                responseSchema: params.jsonSchema,
+              }
+            : {}),
+          thinkingConfig: { thinkingLevel: attempt.thinking },
+        },
+      });
+      if (response.text) {
+        return response;
+      }
+      lastError = new Error('Réponse vide du service de diagnostic.');
+    } catch (err) {
+      lastError = err;
+      if (!isTransientUpstreamError(err)) {
+        throw err;
+      }
+      console.warn(`Tentative ${attempt.model} en échec transitoire, bascule/nouvel essai...`);
+    }
+  }
+  throw lastError;
+}
+
 app.post('/api/diagnose', async (req, res) => {
   try {
     const { description, category, imageBase64, imageMimeType, answers, previousSummary } = req.body ?? {};
@@ -246,15 +347,11 @@ app.post('/api/diagnose', async (req, res) => {
 
     parts.push({ text: promptText });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateWithRetryAndFallback(ai, {
       contents: { parts },
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        responseSchema: DIAGNOSTIC_RESPONSE_SCHEMA,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-      },
+      systemInstruction: SYSTEM_INSTRUCTION,
+      jsonSchema: DIAGNOSTIC_RESPONSE_SCHEMA,
+      primaryThinking: ThinkingLevel.MEDIUM,
     });
 
     const rawText = response.text;
@@ -273,11 +370,8 @@ app.post('/api/diagnose', async (req, res) => {
     });
   } catch (err: unknown) {
     console.error('Erreur /api/diagnose:', err);
-    const message =
-      err instanceof Error
-        ? err.message
-        : 'Impossible de contacter le moteur de diagnostic pour le moment.';
-    res.status(500).json({ error: message });
+    const { status, message } = formatFrenchApiError(err);
+    res.status(status).json({ error: message });
   }
 });
 
@@ -310,30 +404,31 @@ ${message}
 
 Réponds en français de manière bienveillante, claire, structurée (listes courtes si utile), en rappelant la sécurité si le geste comporte un risque.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateWithRetryAndFallback(ai, {
       contents: prompt,
-      config: {
-        systemInstruction:
-          'Tu es Répare & Moi, assistant bienveillant de réparation du quotidien, informatique, auto et moto. Sois concis, clair, rassurant et toujours prioritaire sur la sécurité.',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
+      systemInstruction:
+        'Tu es Répare & Moi, assistant bienveillant de réparation du quotidien, informatique, auto et moto. Sois concis, clair, rassurant et toujours prioritaire sur la sécurité.',
+      primaryThinking: ThinkingLevel.LOW,
     });
 
     res.json({ reply: response.text || 'Je reste à votre écoute pour préciser cette étape.' });
   } catch (err: unknown) {
     console.error('Erreur /api/chat:', err);
-    const message =
-      err instanceof Error ? err.message : 'Erreur lors de la discussion avec l’assistant.';
-    res.status(500).json({ error: message });
+    const { status, message } = formatFrenchApiError(err);
+    res.status(status).json({ error: message });
   }
 });
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -345,7 +440,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Répare & Moi serveur démarré sur http://localhost:${PORT}`);
   });
 }

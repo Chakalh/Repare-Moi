@@ -131,7 +131,15 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
           history: nextHistory,
         }),
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data: { reply?: string; error?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as { reply?: string; error?: string }) : {};
+      } catch {
+        throw new Error(
+          'Le service de discussion est momentanément indisponible. Réessayez dans quelques secondes.'
+        );
+      }
       if (!resp.ok) {
         throw new Error(data.error || 'Erreur lors de l’échange avec l’assistant.');
       }
@@ -140,7 +148,7 @@ export const DiagnosticSheetView: React.FC<DiagnosticSheetViewProps> = ({
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          text: data.reply,
+          text: data.reply || 'Je reste à votre écoute pour préciser cette étape.',
           timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);

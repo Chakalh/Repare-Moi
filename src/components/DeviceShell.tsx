@@ -11,6 +11,7 @@ import {
   Signal,
 } from 'lucide-react';
 import { AuthUser, PlatformView } from '../types';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallModal';
 
 interface DeviceShellProps {
   platform: PlatformView;
@@ -125,6 +126,8 @@ export const DeviceShell: React.FC<DeviceShellProps> = ({
               </button>
             )}
 
+            <PWAInstallButton />
+
             <button
               type="button"
               onClick={onToggleDark}
@@ -215,6 +218,8 @@ export const DeviceShell: React.FC<DeviceShellProps> = ({
           </div>
         )}
       </div>
+
+      <OfflineIndicator />
     </div>
   );
 };

@@ -835,6 +835,153 @@ export const PRESET_DIAGNOSTICS: DiagnosticSheet[] = [
       recommendedProType: 'Dépanneur électroménager indépendant ou Repair Café',
     },
   },
+  {
+    id: 'preset-pc-bips-demarrage',
+    title: 'PC qui ne démarre pas ou émet des bips au démarrage',
+    category: 'ordinateurs',
+    summary:
+      'Des bips répétés (3 ou 5 bips) sans affichage signalent généralement un faux contact sur la mémoire vive (RAM), une alimentation en sécurité ou une pile CMOS déchargée.',
+    createdAt: '2026-12-06T09:00:00.000Z',
+    safetyLevel: 'orange',
+    safetyTitle: 'Sécurité électrique & Protection anti-statique (ESD)',
+    safetyAlert:
+      'Débranchez impérativement le câble secteur (et retirez/débranchez la batterie sur PC portable). N’ouvrez JAMAIS le bloc d’alimentation métallique (PSU) d’un PC fixe : ses condensateurs conservent une tension dangereuse même débranchés. Si une batterie de PC portable est gonflée, confiez l’appareil à un atelier.',
+    needsClarification: true,
+    clarifyingQuestions: [
+      {
+        id: 'bip1',
+        question: 'Combien de bips entendez-vous et sont-ils courts ou longs ?',
+        suggestions: ['3 bips courts (souvent RAM)', '5 bips courts (processeur / pile CMOS)', 'Aucun bip, écran noir'],
+      },
+      {
+        id: 'bip2',
+        question: 'Les ventilateurs tournent-ils quand vous appuyez sur le bouton Power ?',
+        suggestions: ['Oui, ventilateurs actifs mais écran noir', 'Non, rien ne bouge et aucun voyant'],
+      },
+    ],
+    probableCauses: [
+      {
+        title: 'Barrette de mémoire vive (RAM) légèrement déboîtée ou contacts oxydés',
+        likelihood: 'Très probable',
+        explanation:
+          '3 bips au démarrage indiquent très fréquemment (AMI / Dell / HP) que la carte mère ne détecte pas la RAM à cause d’un micro-déplacement ou de poussière dans le slot.',
+      },
+      {
+        title: 'Charge résiduelle ou pile CMOS (CR2032) faible sur PC fixe',
+        likelihood: 'Fréquente',
+        explanation:
+          'Une coupure de courant ou une pile bouton CR2032 usée (après 4–6 ans) peut bloquer l’initialisation du BIOS (souvent 5 bips).',
+      },
+      {
+        title: 'Chargeur défaillant, bloc d’alimentation (PSU) en sécurité ou panne carte mère',
+        likelihood: 'Possible',
+        explanation:
+          'Si le PC a subi une surtension ou un choc, l’alimentation ou le circuit d’étage d’alimentation coupe le démarrage par protection.',
+      },
+    ],
+    toolsNeeded: [
+      {
+        name: 'Tournevis cruciforme PH1 / PH0',
+        level: 'base',
+        purpose: 'Ouvrir le panneau latéral (tour) ou la trappe inférieure (PC portable).',
+        alternativeIfMissing: 'Certains boîtiers PC fixes ont des vis moletées dévissables à la main.',
+        doNotImproviseNote: 'Ne forcez jamais sur le panneau si une vis reste en place.',
+      },
+      {
+        name: 'Gomme blanche propre ou alcool isopropylique 99 %',
+        level: 'courant',
+        purpose: 'Nettoyer délicatement les contacts dorés d’une barrette RAM.',
+        alternativeIfMissing: 'Retirer puis réinsérer 2 fois la barrette suffit souvent à rafraîchir le contact.',
+        doNotImproviseNote: 'Ne soufflez pas avec la bouche et ne touchez jamais les puces noires sans toucher le châssis métallique avant.',
+      },
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Effectuer une purge électrique complète (Hard Reset)',
+        instruction:
+          'Débranchez le câble secteur, tous les périphériques USB et la batterie si amovible. Maintenez le bouton Power appuyé pendant 20 secondes, rebranchez uniquement le secteur puis tentez un démarrage.',
+        vigilance: 'Cette étape sans ouverture résout déjà de nombreux blocages d’alimentation.',
+      },
+      {
+        stepNumber: 2,
+        title: 'Noter la séquence exacte des bips ou clignotements LED',
+        instruction:
+          'Comptez le nombre de bips courts/longs (ou les clignotements de la LED Caps Lock / Power) et relevez la marque du PC ou de la carte mère.',
+        vigilance: 'Chez Dell/HP/AMI : 3 bips = erreur mémoire RAM · 5 bips = erreur horloge CMOS ou processeur.',
+      },
+      {
+        stepNumber: 3,
+        title: 'Débrancher, nettoyer et réinsérer la RAM (hors tension)',
+        instruction:
+          'Coupez tout courant, touchez le métal du châssis (ESD), ouvrez les loquets du ou des slots RAM, retirez la barrette par les bords, puis réinsérez-la fermement jusqu’au clic. S’il y a 2 barrettes, testez-les une par une.',
+        vigilance: 'Si le PC redémarre avec une seule barrette et bippe avec l’autre, la seconde barrette est défectueuse.',
+      },
+      {
+        stepNumber: 4,
+        title: 'Tester un changement de pile CMOS (CR2032 sur PC fixe)',
+        instruction:
+          'Sur PC fixe uniquement, si vous observez 5 bips ou une perte de date/heure, repérez la pile ronde CR2032 sur la carte mère, remplacez-la par une pile neuve (3 V) puis rallumez.',
+        vigilance: 'Vérifiez la polarité (+ vers le haut) avant de clipser la pile neuve.',
+      },
+    ],
+    documentation: {
+      title: 'Codes de bips BIOS courants & Précautions ESD',
+      summary: 'Avant d’afficher l’image, la carte mère effectue un autotest (POST) et signale l’étape bloquante par des bips.',
+      checkpoints: [
+        '1 bip court : démarrage normal (POST réussi).',
+        '3 bips courts (AMI / Dell / Apple) : mémoire vive RAM non reconnue ou mal enfichée.',
+        '5 bips courts : erreur horloge temps réel (pile CMOS) ou processeur.',
+        'Bips continus ou 1 long + 2 courts : carte graphique ou alimentation.',
+      ],
+      precautions: [
+        'Toujours débrancher le secteur + batterie interne avant de retirer/remettre une barrette RAM.',
+        'Ne jamais ouvrir un bloc d’alimentation (PSU).',
+      ],
+      nominalValues: [
+        'Pile CMOS CR2032 neuve : 3,0 V à 3,3 V (à remplacer sous 2,7 V)',
+        'Tension RAM DDR4 : 1,2 V · DDR5 : 1,1 V',
+      ],
+    },
+    partReferences: {
+      howToReadLabel:
+        'Si une barrette RAM est défaillante, relevez le code sur son autocollant (ex. 8GB DDR4-3200 SO-DIMM ou UDIMM) ainsi que le modèle exact de la carte mère ou du PC.',
+      examples: [
+        {
+          label: 'Pile BIOS carte mère',
+          code: 'CR2032 Lithium 3V',
+          meaning: 'Pile bouton standard de 20 mm × 3,2 mm présente sur la majorité des PC fixes.',
+        },
+        {
+          label: 'Mémoire vive de remplacement',
+          code: 'DDR4 / DDR5 · UDIMM (fixe) ou SO-DIMM (portable)',
+          meaning: 'À choisir strictement dans le même standard DDR que la carte mère.',
+        },
+      ],
+      compatibleStandards: ['Pile bouton CR2032', 'RAM JEDEC DDR3 / DDR4 / DDR5'],
+      keyDimensions: ['Ne pas confondre SO-DIMM (69,6 mm, PC portable) et UDIMM (133,3 mm, PC fixe).'],
+    },
+    videoTutorials: [
+      {
+        title: 'PC qui ne démarre pas et bippe : tester la RAM et faire un Clear CMOS',
+        focus: 'Tester les barrettes une par une et remplacer la pile CR2032',
+        duration: '8 min',
+        difficulty: 'Débutant',
+        searchQuery: 'pc ne demarre pas bip 3 fois 5 fois tester ram clear cmos francais',
+        keyTakeaway: 'Tester une seule barrette RAM à la fois permet d’isoler immédiatement une barrette ou un slot défectueux.',
+      },
+    ],
+    diyVsPro: {
+      verdict: 'soi-meme',
+      verdictLabel: 'Contrôle RAM / purge / pile CMOS accessible soi-même · Atelier si carte mère',
+      repairVsReplace:
+        'Réenficher une barrette RAM est gratuit ; changer une pile CR2032 coûte 3 € et une barrette RAM 20–40 €.',
+      costEstimate: '0 € (réenfichage) à 35 € (pile ou RAM)',
+      whenToDelegate:
+        'Confiez l’ordinateur à un atelier informatique si le PC reste totalement muet sans aucun bip malgré un autre chargeur/câble, si vous voyez une trace de brûlure ou un condensateur gonflé, ou si les 5 bips persistent après changement de pile CMOS.',
+      recommendedProType: 'Atelier de réparation informatique',
+    },
+  },
 ];
 
 export const INITIAL_KIT_TOOLS: KitTool[] = [

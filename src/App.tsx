@@ -16,8 +16,8 @@ import {
   Compass,
   Loader2,
   AlertCircle,
-  ShieldCheck,
   ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   AuthUser,
@@ -30,7 +30,6 @@ import {
   TrackedAsset,
 } from './types';
 import {
-  HERO_IMAGE_URL,
   INITIAL_KIT_TOOLS,
   INITIAL_TRACKED_ASSETS,
   PRESET_DIAGNOSTICS,
@@ -105,6 +104,7 @@ export default function App() {
 
   // App Navigation & Data
   const [activeTab, setActiveTab] = useState<MainTab>('accueil');
+  const [homeStep, setHomeStep] = useState<'categories' | 'category-detail'>('categories');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('ordinateurs');
   const [guideFilterCategory, setGuideFilterCategory] = useState<CategoryId | 'tous'>('tous');
 
@@ -185,6 +185,17 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
+  const parseSafeJson = async (resp: Response) => {
+    const raw = await resp.text();
+    try {
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    } catch {
+      throw new Error(
+        'Le service de diagnostic en ligne est momentanément indisponible. Réessayez dans quelques secondes ou consultez les fiches pratiques ci-dessous.'
+      );
+    }
+  };
+
   const handleRunDiagnosis = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!problemDescription.trim() && !attachedPhoto) {
@@ -206,12 +217,16 @@ export default function App() {
           imageMimeType: attachedPhoto?.mimeType,
         }),
       });
-      const data = await resp.json();
+      const data = await parseSafeJson(resp);
       if (!resp.ok) {
-        throw new Error(data.error || 'Le service de diagnostic n’a pas pu répondre.');
+        throw new Error(
+          typeof data.error === 'string'
+            ? data.error
+            : 'Le service de diagnostic n’a pas pu répondre.'
+        );
       }
       const newSheet: DiagnosticSheet = {
-        ...data,
+        ...(data as unknown as DiagnosticSheet),
         category: selectedCategory,
       };
       setCustomSheets((prev) => [newSheet, ...prev]);
@@ -245,12 +260,14 @@ export default function App() {
           answers,
         }),
       });
-      const data = await resp.json();
+      const data = await parseSafeJson(resp);
       if (!resp.ok) {
-        throw new Error(data.error || 'Impossible d’affiner la fiche.');
+        throw new Error(
+          typeof data.error === 'string' ? data.error : 'Impossible d’affiner la fiche.'
+        );
       }
       const refined: DiagnosticSheet = {
-        ...data,
+        ...(data as unknown as DiagnosticSheet),
         category: activeSheet.category,
       };
       setCustomSheets((prev) => [refined, ...prev]);
@@ -344,6 +361,7 @@ export default function App() {
                   onClick={() => {
                     setActiveSheet(null);
                     setActiveTab('accueil');
+                    setHomeStep('categories');
                   }}
                   className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
                 >
@@ -368,6 +386,9 @@ export default function App() {
                         onClick={() => {
                           setActiveSheet(null);
                           setActiveTab(item.id);
+                          if (item.id === 'accueil') {
+                            setHomeStep('categories');
+                          }
                         }}
                         className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                           active
@@ -387,9 +408,7 @@ export default function App() {
                   onClick={() => {
                     setActiveSheet(null);
                     setActiveTab('accueil');
-                    setTimeout(() => {
-                      diagnoseSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-                    }, 50);
+                    setHomeStep('categories');
                   }}
                   className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
@@ -402,21 +421,37 @@ export default function App() {
             <header className="shrink-0 h-13 px-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               {platform === 'ios' ? (
                 <>
-                  <div className="w-16 text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {authUser?.name.split(' ')[0]}
+                  <div className="w-20 text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {activeTab === 'accueil' && homeStep === 'category-detail' && !activeSheet ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHomeStep('categories');
+                          setDiagnoseError(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Domaines</span>
+                      </button>
+                    ) : (
+                      authUser?.name.split(' ')[0]
+                    )}
                   </div>
                   <div className="font-display text-base font-semibold text-slate-900 dark:text-white truncate text-center">
                     {activeSheet
                       ? 'Fiche diagnostic'
                       : activeTab === 'accueil'
-                        ? 'Répare & Moi'
+                        ? homeStep === 'category-detail'
+                          ? activeCategoryObj.shortLabel
+                          : 'Répare & Moi'
                         : activeTab === 'fiches'
                           ? 'Fiches guides'
                           : activeTab === 'kit'
                             ? 'Mon kit'
                             : 'Carnet de suivi'}
                   </div>
-                  <div className="w-16 flex justify-end">
+                  <div className="w-20 flex justify-end">
                     <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       {kitTools.filter((t) => t.owned).length} outils
                     </span>
@@ -424,18 +459,35 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <div className="font-display text-base font-semibold text-slate-900 dark:text-white truncate">
-                    {activeSheet
-                      ? 'Diagnostic'
-                      : activeTab === 'accueil'
-                        ? 'Répare & Moi'
-                        : activeTab === 'fiches'
-                          ? 'Fiches guides'
-                          : activeTab === 'kit'
-                            ? 'Mon kit d’outils'
-                            : 'Carnet de suivi'}
+                  <div className="flex items-center gap-2 min-w-0">
+                    {activeTab === 'accueil' && homeStep === 'category-detail' && !activeSheet && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHomeStep('categories');
+                          setDiagnoseError(null);
+                        }}
+                        aria-label="Retour aux domaines"
+                        className="p-1.5 -ml-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <ArrowLeft className="w-5 h-5" />
+                      </button>
+                    )}
+                    <div className="font-display text-base font-semibold text-slate-900 dark:text-white truncate">
+                      {activeSheet
+                        ? 'Diagnostic'
+                        : activeTab === 'accueil'
+                          ? homeStep === 'category-detail'
+                            ? activeCategoryObj.shortLabel
+                            : 'Répare & Moi'
+                          : activeTab === 'fiches'
+                            ? 'Fiches guides'
+                            : activeTab === 'kit'
+                              ? 'Mon kit d’outils'
+                              : 'Carnet de suivi'}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate shrink-0">
                     {authUser?.name.split(' ')[0]}
                   </div>
                 </>
@@ -584,170 +636,162 @@ export default function App() {
                     })}
                 </div>
               </div>
-            ) : (
-              /* ACCUEIL & DIAGNOSTIC */
+            ) : homeStep === 'categories' ? (
+              /* INTERFACE 1 : ÉCRAN D'ACCUEIL — SEULEMENT LES ICÔNES INTERACTIFS */
               <div
                 className={`mx-auto w-full ${
-                  isCompact ? 'px-4 py-4 pb-24 space-y-6' : 'max-w-7xl px-6 py-8 space-y-10'
+                  isCompact ? 'px-4 py-5 pb-24 space-y-4' : 'max-w-5xl px-6 py-10 space-y-6'
                 }`}
               >
-                {/* Hero Section */}
-                <section
+                <div className="space-y-1">
+                  <h1
+                    className={`font-display font-bold tracking-tight text-slate-900 dark:text-white ${
+                      isCompact ? 'text-xl' : 'text-2xl sm:text-3xl'
+                    }`}
+                  >
+                    Choisissez votre domaine
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                    Touchez une icône pour ouvrir l’espace de diagnostic dédié.
+                  </p>
+                </div>
+
+                <div
                   className={
                     isCompact
-                      ? 'space-y-4'
-                      : 'grid lg:grid-cols-12 gap-8 items-stretch'
+                      ? 'grid grid-cols-2 gap-3'
+                      : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4'
                   }
                 >
-                  <div
-                    className={
-                      isCompact
-                        ? 'space-y-3'
-                        : 'lg:col-span-7 flex flex-col justify-center space-y-4'
-                    }
-                  >
-                    <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>Diagnostic calme, prudent &amp; pas à pas</span>
-                    </div>
-                    <h1
-                      className={`font-display font-bold tracking-tight text-slate-900 dark:text-white text-balance ${
-                        isCompact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+                  {REPAIR_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(cat.id);
+                        setDiagnoseError(null);
+                        setProblemDescription('');
+                        setAttachedPhoto(null);
+                        setHomeStep('category-detail');
+                      }}
+                      className={`group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-600/60 dark:hover:border-emerald-500/60 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 transition-colors flex flex-col items-center justify-center text-center gap-3 ${
+                        isCompact ? 'p-4 min-h-[128px]' : 'p-6 min-h-[156px]'
                       }`}
                     >
-                      Qu’est-ce qui a besoin d’un coup de main aujourd’hui ?
-                    </h1>
-                    <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-                      Décrivez une panne, importez une photo ou explorez nos guides pour vos ordinateurs fixes et portables, auto, moto, électroménager et objets du quotidien.
-                    </p>
-                  </div>
+                      <div
+                        className={`rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center transition-colors shrink-0 ${
+                          isCompact ? 'w-12 h-12 [&>svg]:w-6 [&>svg]:h-6' : 'w-14 h-14 [&>svg]:w-7 [&>svg]:h-7'
+                        }`}
+                      >
+                        {CATEGORY_ICONS[cat.id]}
+                      </div>
 
-                  {/* Hero Workbench Visual */}
-                  <div
-                    className={
-                      isCompact
-                        ? 'relative rounded-2xl overflow-hidden h-36 border border-slate-200 dark:border-slate-800 bg-slate-200 dark:bg-slate-800'
-                        : 'lg:col-span-5 relative rounded-2xl overflow-hidden min-h-[240px] border border-slate-200 dark:border-slate-800 bg-slate-200 dark:bg-slate-800'
-                    }
-                  >
-                    <img
-                      src={HERO_IMAGE_URL}
-                      alt="Plan de travail de réparation à domicile avec ordinateur portable, multimètre et tournevis de précision"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent flex items-end p-4">
-                      <p className="text-xs font-medium text-white">
-                        Avant d’agir : sécurité, bons outils et références vérifiées.
-                      </p>
-                    </div>
-                  </div>
-                </section>
-
-                {/* Category Selector */}
-                <section className="space-y-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                      1. Choisissez un domaine
-                    </h2>
+                      <div className="space-y-1">
+                        <div className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+                          {isCompact ? cat.shortLabel : cat.label}
+                        </div>
+                        {!isCompact && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                            {cat.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* INTERFACE 2 : PAGE DÉDIÉE AU PROBLÈME SÉLECTIONNÉ */
+              <div
+                className={`mx-auto w-full ${
+                  isCompact ? 'px-4 py-4 pb-24 space-y-5' : 'max-w-5xl px-6 py-8 space-y-8'
+                }`}
+              >
+                {/* Back to Categories Bar */}
+                {!isCompact && (
+                  <div className="flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHomeStep('categories');
+                        setDiagnoseError(null);
+                      }}
+                      className="inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Changer de domaine</span>
+                    </button>
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                      7 univers couverts
+                      Espace dédié · {activeCategoryObj.label}
                     </span>
                   </div>
+                )}
 
-                  <div
-                    className={
-                      isCompact
-                        ? 'grid grid-cols-2 gap-2.5'
-                        : 'grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3'
-                    }
-                  >
-                    {REPAIR_CATEGORIES.map((cat) => {
-                      const active = selectedCategory === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setSelectedCategory(cat.id)}
-                          className={`p-3.5 rounded-2xl border text-left transition-colors flex flex-col justify-between gap-2.5 min-h-[96px] ${
-                            active
-                              ? 'border-emerald-700 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40'
-                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                          }`}
-                        >
-                          <div
-                            className={`${
-                              active
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            {CATEGORY_ICONS[cat.id]}
-                          </div>
-                          <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-snug">
-                            {isCompact ? cat.shortLabel : cat.label}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Active Category Details + Specialty Image */}
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                    <div className="space-y-1.5 flex-1">
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        Domaine sélectionné · {activeCategoryObj.label}
-                      </div>
-                      <p className="text-sm text-slate-600 dark:text-slate-300">
-                        {activeCategoryObj.subtitle}
-                      </p>
-                      <div className="flex flex-wrap gap-2 pt-1.5">
-                        {activeCategoryObj.examples.map((ex) => (
-                          <button
-                            key={ex}
-                            type="button"
-                            onClick={() => setProblemDescription(ex)}
-                            className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-left transition-colors"
-                          >
-                            « {ex} »
-                          </button>
-                        ))}
-                      </div>
+                {/* Dedicated Category Header Card */}
+                <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+                  <div className="space-y-2.5 flex-1">
+                    <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      {CATEGORY_ICONS[activeCategoryObj.id]}
+                      <span>{activeCategoryObj.label}</span>
                     </div>
-                    {activeCategoryObj.imageUrl && !isCompact && (
-                      <div className="w-44 h-28 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shrink-0 bg-slate-100 dark:bg-slate-800">
-                        <img
-                          src={activeCategoryObj.imageUrl}
-                          alt={activeCategoryObj.label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
+                    <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white text-balance">
+                      Diagnostic {activeCategoryObj.shortLabel}
+                    </h1>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {activeCategoryObj.subtitle}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {activeCategoryObj.examples.map((ex) => (
+                        <button
+                          key={ex}
+                          type="button"
+                          onClick={() => setProblemDescription(ex)}
+                          className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-left transition-colors"
+                        >
+                          « {ex} »
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  {activeCategoryObj.imageUrl && (
+                    <div
+                      className={
+                        isCompact
+                          ? 'w-full h-32 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800'
+                          : 'w-52 h-36 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shrink-0 bg-slate-100 dark:bg-slate-800'
+                      }
+                    >
+                      <img
+                        src={activeCategoryObj.imageUrl}
+                        alt={activeCategoryObj.label}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
                 </section>
 
-                {/* Free Description + Photo Capture Form */}
+                {/* Free Description + Photo Capture Form for this Category */}
                 <section
                   ref={diagnoseSectionRef}
                   className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-4"
                 >
                   <div className="space-y-1">
-                    <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                      2. Décrivez le symptôme ou ajoutez une photo
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      Décrivez votre problème ou ajoutez une photo
                     </h2>
                     <p className="text-sm text-slate-600 dark:text-slate-300">
-                      Plus vous précisez l’objet, le bruit, le voyant ou le modèle, plus le diagnostic et les références de pièces seront justes.
+                      Précisez l’objet, le symptôme, les bips, voyants ou modèle exact pour obtenir votre fiche structurée en 7 points.
                     </p>
                   </div>
 
                   <form onSubmit={handleRunDiagnosis} className="space-y-4">
                     <textarea
-                      rows={isCompact ? 3 : 4}
+                      rows={4}
                       value={problemDescription}
                       onChange={(e) => setProblemDescription(e.target.value)}
-                      placeholder="Ex. : Mon PC portable souffle fort et chauffe dès que j’ouvre plusieurs onglets… ou : Voyant batterie allumé sur ma Clio 2016…"
-                      className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      placeholder={`Décrivez votre souci (${activeCategoryObj.shortLabel})…`}
+                      className="w-full min-h-[110px] p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950 text-sm leading-relaxed text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
 
                     {attachedPhoto && (
@@ -777,9 +821,19 @@ export default function App() {
                     )}
 
                     {diagnoseError && (
-                      <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs sm:text-sm text-rose-800 dark:text-rose-200">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <span>{diagnoseError}</span>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs sm:text-sm text-rose-800 dark:text-rose-200">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>{diagnoseError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRunDiagnosis()}
+                          disabled={diagnoseLoading}
+                          className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Réessayer
+                        </button>
                       </div>
                     )}
 
@@ -824,53 +878,66 @@ export default function App() {
                   </form>
                 </section>
 
-                {/* Instant Verified Guides Shelf */}
+                {/* Category-Filtered Verified Guides */}
                 <section className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                      Fiches pratiques prêtes à consulter
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      Fiches pratiques · {activeCategoryObj.shortLabel}
                     </h2>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('fiches')}
+                      onClick={() => {
+                        setGuideFilterCategory(selectedCategory);
+                        setActiveTab('fiches');
+                      }}
                       className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
                     >
-                      Tout voir ({allSheets.length})
+                      Voir toutes les fiches
                     </button>
                   </div>
 
-                  <div className={isCompact ? 'space-y-3' : 'grid md:grid-cols-2 lg:grid-cols-3 gap-4'}>
-                    {allSheets.slice(0, 6).map((sheet) => {
-                      const cat = REPAIR_CATEGORIES.find((c) => c.id === sheet.category);
-                      return (
-                        <button
-                          key={sheet.id}
-                          type="button"
-                          onClick={() => setActiveSheet(sheet)}
-                          className="w-full text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-colors flex flex-col justify-between gap-3"
-                        >
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                              <span>{cat?.shortLabel || sheet.category}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                {sheet.steps.length} étapes
-                              </span>
+                  {allSheets.filter((s) => s.category === selectedCategory).length === 0 ? (
+                    <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-600 dark:text-slate-300">
+                      Aucune fiche enregistrée pour ce domaine pour le moment — décrivez votre panne ci-dessus pour créer la première fiche sur mesure.
+                    </div>
+                  ) : (
+                    <div className={isCompact ? 'space-y-3' : 'grid md:grid-cols-2 gap-4'}>
+                      {allSheets
+                        .filter((s) => s.category === selectedCategory)
+                        .map((sheet) => (
+                          <button
+                            key={sheet.id}
+                            type="button"
+                            onClick={() => setActiveSheet(sheet)}
+                            className="w-full text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-colors flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <span>
+                                  Sécurité{' '}
+                                  {sheet.safetyLevel === 'vert'
+                                    ? 'Verte'
+                                    : sheet.safetyLevel === 'orange'
+                                      ? 'Orange'
+                                      : 'Rouge'}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>{sheet.steps.length} étapes</span>
+                              </div>
+                              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                                {sheet.title}
+                              </h3>
+                              <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                                {sheet.summary}
+                              </p>
                             </div>
-                            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                              {sheet.title}
-                            </h3>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                              {sheet.summary}
-                            </p>
-                          </div>
-                          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
-                            Consulter la fiche <ChevronRight className="w-3.5 h-3.5" />
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                              Consulter la fiche <ChevronRight className="w-3.5 h-3.5" />
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </section>
               </div>
             )}
@@ -899,6 +966,9 @@ export default function App() {
                     onClick={() => {
                       setActiveSheet(null);
                       setActiveTab(tab.id);
+                      if (tab.id === 'accueil') {
+                        setHomeStep('categories');
+                      }
                     }}
                     className="flex flex-col items-center justify-center gap-1 min-h-[48px] text-[11px] font-medium transition-colors"
                   >
