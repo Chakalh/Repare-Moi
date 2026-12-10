@@ -32,10 +32,22 @@ export function usePWAInstall() {
     }
     setIsEmbeddedIframe(embedded);
 
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(!embedded && isStandalone);
+    const mediaQueries = [
+      window.matchMedia('(display-mode: standalone)'),
+      window.matchMedia('(display-mode: fullscreen)'),
+      window.matchMedia('(display-mode: minimal-ui)'),
+      window.matchMedia('(display-mode: window-controls-overlay)'),
+    ];
+
+    const checkStandalone = () => {
+      const isStandalone =
+        mediaQueries.some((mq) => mq.matches) ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+        document.referrer.startsWith('android-app://');
+      setIsInstalled(!embedded && isStandalone);
+    };
+
+    checkStandalone();
     setDetectedSupport(detectUserSupport());
 
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -48,10 +60,12 @@ export function usePWAInstall() {
       setDeferredPrompt(null);
     };
 
+    mediaQueries.forEach((mq) => mq.addEventListener?.('change', checkStandalone));
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
+      mediaQueries.forEach((mq) => mq.removeEventListener?.('change', checkStandalone));
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };

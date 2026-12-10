@@ -42,6 +42,7 @@ import { DeviceShell } from './components/DeviceShell';
 import { AuthFlow } from './components/AuthFlow';
 import { DiagnosticSheetView } from './components/DiagnosticSheetView';
 import { CarnetSuiviView, MonKitView } from './components/KitAndLogbookViews';
+import { usePWAInstall } from './hooks/usePWAInstall';
 
 type MainTab = 'accueil' | 'fiches' | 'kit' | 'carnet';
 
@@ -140,10 +141,16 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const diagnoseSectionRef = useRef<HTMLDivElement | null>(null);
 
+  const { isInstalled, detectedSupport } = usePWAInstall();
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
     localStorage.setItem(STORAGE_KEYS.dark, JSON.stringify(darkMode));
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', darkMode ? '#0f172a' : '#ffffff');
+    }
   }, [darkMode]);
 
   useEffect(() => {
@@ -170,8 +177,16 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.customSheets, JSON.stringify(customSheets));
   }, [customSheets]);
 
+  const effectivePlatform: PlatformView = isInstalled
+    ? detectedSupport === 'ios'
+      ? 'ios'
+      : detectedSupport === 'android'
+        ? 'android'
+        : 'desktop'
+    : platform;
+
   const allSheets = [...customSheets, ...PRESET_DIAGNOSTICS];
-  const isCompact = platform === 'ios' || platform === 'android';
+  const isCompact = effectivePlatform === 'ios' || effectivePlatform === 'android';
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -386,7 +401,7 @@ export default function App() {
       {/* LAUNCH AUTHENTICATION GATE */}
       {!isUnlocked ? (
         <AuthFlow
-          platform={platform}
+          platform={effectivePlatform}
           existingUser={authUser}
           securityConfig={securityConfig}
           onUserSignedIn={(u) => setAuthUser(u)}
@@ -465,7 +480,7 @@ export default function App() {
           ) : (
             /* Mobile Top App Bar (iOS centered vs Android Material left-aligned) */
             <header className="shrink-0 h-13 px-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              {platform === 'ios' ? (
+              {effectivePlatform === 'ios' ? (
                 <>
                   <div className="w-20 text-xs text-slate-500 dark:text-slate-400 truncate">
                     {activeTab === 'accueil' && homeStep === 'category-detail' && !activeSheet ? (
@@ -546,7 +561,7 @@ export default function App() {
             {activeSheet ? (
               <DiagnosticSheetView
                 sheet={activeSheet}
-                platform={platform}
+                platform={effectivePlatform}
                 kitTools={kitTools}
                 onBack={() => setActiveSheet(null)}
                 onRefineWithAnswers={handleRefineSheet}
@@ -556,7 +571,7 @@ export default function App() {
               />
             ) : activeTab === 'kit' ? (
               <MonKitView
-                platform={platform}
+                platform={effectivePlatform}
                 tools={kitTools}
                 onToggleTool={(id) =>
                   setKitTools((prev) =>
@@ -572,7 +587,7 @@ export default function App() {
               />
             ) : activeTab === 'carnet' ? (
               <CarnetSuiviView
-                platform={platform}
+                platform={effectivePlatform}
                 assets={trackedAssets}
                 onAddAsset={(asset) =>
                   setTrackedAssets((prev) => [
@@ -1075,7 +1090,7 @@ export default function App() {
                   >
                     <span
                       className={`px-3 py-1 rounded-full transition-colors ${
-                        platform === 'android' && active
+                        effectivePlatform === 'android' && active
                           ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300'
                           : active
                             ? 'text-emerald-700 dark:text-emerald-400'

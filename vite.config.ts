@@ -25,7 +25,7 @@ export default defineConfig(() => {
           short_name: 'Répare & Moi',
           description:
             'Diagnostiquez, entretenez et réparez vous-même vos objets du quotidien, ordinateurs, auto et moto.',
-          theme_color: '#047857',
+          theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',
           start_url: '/',
@@ -92,7 +92,6 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
